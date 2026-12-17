@@ -1102,5 +1102,87 @@ dlg.addEventListener('close',()=>{
 });
 })();
 </script>
+<style>
+.rail{display:none}
+.ide-on .rail{display:flex;position:fixed;z-index:31;top:0;bottom:0;left:0;width:64px;flex-direction:column;align-items:center;gap:.5rem;padding:calc(env(safe-area-inset-top,0px) + .6rem) 0;overflow-y:auto;background:#000;border-right:2px solid #a6e82c}
+.rail a{flex:none;width:46px;height:46px;display:grid;place-items:center;border-radius:.7rem;border:2px solid transparent;color:#f3f7ee;font-weight:700;font-size:.8rem}
+.rail a img{width:34px;height:34px;object-fit:contain}
+.rail a[aria-current]{border-color:#a6e82c;background:#1d2a0c}
+.ide-on #p-lang.on,.ide-on #p-output.on{left:64px}
+.obar{display:none}
+.split .obar{display:flex;justify-content:space-between;align-items:center;flex:none;padding:.3rem .8rem;border-bottom:2px solid #a6e82c;font-weight:700}
+.obar button{margin:0;padding:.2rem .9rem;font-size:.9rem;border-width:2px}
+.edwrap.split .outbody{flex-direction:column}
+.edwrap.split .outbody .out,.edwrap.split .outbody iframe{height:auto;min-height:0}
+@media(max-width:700px){
+.ide-on .rail{width:48px}.rail a{width:38px;height:38px}
+.ide-on #p-lang.on,.ide-on #p-output.on{left:48px}
+.edwrap.split{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) minmax(0,1fr);gap:.5rem}
+.edwrap.split .findbar{grid-area:1/1}.edwrap.split .CodeMirror,.edwrap.split.swap .CodeMirror{grid-area:2/1}.edwrap.split .outbody,.edwrap.split.swap .outbody{grid-area:3/1}
+}
+</style>
+<script>
+(()=>{
+const q=s=>document.querySelector(s),out=q('#out'),view=q('#view'),body=q('.outbody');
+const rail=document.createElement('nav');rail.className='rail';rail.setAttribute('aria-label','Languages');
+rail.innerHTML='<a href="#home" title="Home" aria-label="Home">⌂</a>';
+L.forEach(l=>{const a=document.createElement('a');a.href='#lang-'+l.id;a.title=a.ariaLabel=l.name;
+ if(typeof IMG!=='undefined'&&IMG[l.id]){const i=new Image();i.src=IMG[l.id];i.alt='';a.append(i)}else a.textContent=l.name.slice(0,3);
+ rail.append(a)});
+document.body.append(rail);
+const mark=()=>rail.querySelectorAll('a').forEach(a=>a.getAttribute('href')===location.hash?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
+addEventListener('hashchange',mark);mark();
+const bar=document.createElement('div');bar.className='obar';bar.innerHTML='<span>Output</span><button type="button">Clear</button>';
+body.prepend(bar);
+bar.lastChild.onclick=()=>{out.textContent='';view.removeAttribute('srcdoc')};
+new MutationObserver(()=>{const t=q('#status').textContent;
+ if(t.startsWith('Finished'))setTimeout(()=>{if(out.hidden||out.querySelector('.done'))return;
+  const d=document.createElement('div');d.className='done'+(t.includes('errors')?' e':'');
+  d.textContent=t.includes('errors')?'\n=== Code Exited With Errors ===':'\n=== Code Execution Successful ===';out.append(d)},100)
+}).observe(q('#status'),{childList:true,characterData:true,subtree:true});
+/* split view is on for first-time visitors */
+let first=true;try{first=localStorage.getItem('cs-split')===null}catch(e){}
+if(first)q('#tbsplit').click();
+})();
+</script>
+<style>
+.rail,.obar{font-family:"Lilita One",Impact,sans-serif;font-weight:400;letter-spacing:.01em}
+.ide .CodeMirror,.ide .out,.term input{font-family:"JetBrains Mono",ui-monospace,monospace}
+.ide .statusbar,.ide .menu,.term p{font-family:Jost,system-ui,sans-serif}
+.stdinbar{display:none}
+.term p{margin:0 0 .6rem;opacity:.75}
+.term label{display:flex;gap:.5rem;margin:0;font-weight:400}
+.term input{flex:1;min-width:0;background:transparent;border:0;border-bottom:2px solid #a6e82c;color:inherit;font-size:16px;outline:0}
+.term button[hidden]{display:none}
+.term button{margin:.8rem 0 0;padding:.3rem 1.2rem;border-width:2px}
+</style>
+<script>
+(()=>{
+const dlg=document.getElementById('ask'),box=document.getElementById('askbox'),out=document.getElementById('out'),view=document.getElementById('view');
+dlg.showModal=()=>{
+ if(!document.querySelector('.edwrap.split'))location.hash='output';
+ setTimeout(()=>{
+  const vals=[],t=document.createElement('div');t.className='term';
+  // how many values the code reads; 0 means it can't be known in advance
+  const id=cur.id,code=ed.getValue().replace(id==='python'?/#.*$/gm:/\/\*[\s\S]*?\*\/|\/\/.*$/gm,'');
+  const hits=[...code.matchAll({python:/\binput\s*\(/g,javascript:/\bprompt\s*\(/g,c:/\bscanf\s*\(\s*"(?:\\.|[^"\\])*"|\b(?:getchar|fgets)\s*\(/g,cpp:/\bcin(?:\s*>>\s*[\w.\[\]]+)+|\b(?:getline|getchar)\s*\(|\bscanf\s*\(\s*"(?:\\.|[^"\\])*"/g,java:/\.(?:next(?!\s*\()\w*|next|readLine)\s*\(\s*\)/g}[id])];
+  let need=0;
+  for(const h of hits){const m=h[0];need+=m.startsWith('scanf')?(m.replace(/%%|%\*/g,'').match(/%/g)||[]).length:m.startsWith('cin')?m.split('>>').length-1:1}
+  const last=hits.length?hits[hits.length-1].index:0;
+  if(/\b(for|while)\b/.test(code.slice(0,last))||/sys\.stdin/.test(code))need=0;
+  const count=()=>['c','cpp','java'].includes(id)?vals.join(' ').split(/\s+/).filter(Boolean).length:vals.length;
+  t.innerHTML='<p></p><div></div><label>&gt;<input aria-label="Program input" autocomplete="off" spellcheck="false"></label><button type="button">▶ Run</button>';
+  out.hidden=false;view.hidden=true;out.replaceChildren(t);
+  const inp=t.querySelector('input'),list=t.children[1],btn=t.querySelector('button');
+  t.firstChild.textContent=need?'Type each value and press Enter.':'Type each value and press Enter, then press Run.';
+  btn.hidden=need>0;
+  const add=()=>{vals.push(inp.value);const d=document.createElement('div');d.textContent='> '+inp.value;list.append(d);inp.value=''};
+  const go=()=>{if(inp.value)add();box.value=vals.join('\n');out.textContent='';dlg.returnValue='run';dlg.dispatchEvent(new Event('close'))};
+  inp.onkeydown=e=>{if(e.key!=='Enter')return;e.preventDefault();if(inp.value||need){add();if(need&&count()>=need)go()}};
+  t.querySelector('button').onclick=go;inp.focus();
+ },50);
+};
+})();
+</script>
 </body>
 </html>
