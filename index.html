@@ -1047,22 +1047,29 @@ function loadJvm(){return jvm=jvm||new Promise((ok,no)=>{const s=document.create
 let javaBusy=false;
 async function runJava(src){
  if(javaBusy)return;javaBusy=true;
- add('Loading Java. The first run can take a while...');
- const log=console.log,err=console.error,got=[];
+ const log=console.log,err=console.error,got=[],t0=Date.now();
+ let step='Step 1 of 3: loading Java';
+ const show=()=>{out.textContent='';add(step+'... '+Math.round((Date.now()-t0)/1000)+' s')};
+ const next=x=>{step=x;show()};show();const tick=setInterval(show,1000);
  try{
   await loadJvm();
   const name=(src.match(/public\s+(?:final\s+)?class\s+(\w+)/)||[0,'Main'])[1],dir='/files/run'+Date.now();
   cheerpOSAddStringFile('/str/'+name+'.java',src);
   console.log=console.error=(...a)=>got.push(a.join(' '));
+  next('Step 2 of 3: compiling (the slowest step)');
   let rc=await cheerpjRunMain('com.sun.tools.javac.Main','','-d',dir,'/str/'+name+'.java');
   const failed=rc!==0;
-  if(!failed)rc=await cheerpjRunMain(name,dir);
+  if(!failed){next('Step 3 of 3: running');rc=await cheerpjRunMain(name,dir)}
+  clearInterval(tick);
   console.log=log;console.error=err;
   out.textContent='';add(got.join('\n')||(rc?'Java stopped with an error.':'Done. Nothing was printed.'),rc!==0);
- }finally{console.log=log;console.error=err;javaBusy=false}
+ }finally{clearInterval(tick);console.log=log;console.error=err;javaBusy=false}
 }
 function javaNote(){if(cur&&cur.id==='java')$('note').textContent='Java runs in your browser. Built with CheerpJ. Keyboard input is not supported, and an endless loop will freeze the page (reload to recover).'}
 addEventListener('hashchange',javaNote);javaNote();
+// Start loading Java as soon as the Java page opens
+function warmJava(){if(location.hash==='#lang-java')loadJvm().catch(()=>{})}
+addEventListener('hashchange',warmJava);setTimeout(warmJava,0);
 
 if(document.fonts)document.fonts.load('14px "JetBrains Mono"').then(()=>ed.refresh(),()=>{});
 </script>
