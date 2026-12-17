@@ -807,7 +807,7 @@ function show(){
  window.scrollTo(0,0);
 }
 addEventListener('hashchange',show);show();
-function add(t,err){const d=document.createElement('div');if(err)d.className='e';d.textContent=t;out.appendChild(d)}
+function add(t,err){const d=document.createElement('div');if(err)d.className='e';d.textContent=/engines\/clang/.test(t)?'C/C++ compiler files are missing. Put the engines/clang folder beside this page.':t;out.appendChild(d)}
 function clear(){out.hidden=false;view.hidden=true;out.textContent=''}
 addEventListener('message',e=>{if(e.source!==view.contentWindow||!e.data||e.data.t!=='log')return;if(out.dataset.fresh==='1'){out.textContent='';out.dataset.fresh='0'}add(e.data.m,e.data.err)});
 async function runPy(src){
@@ -871,7 +871,7 @@ async function doRun(){
   setTimeout(()=>{if(out.dataset.fresh==='1')out.textContent='Done. Nothing was printed. Use console.log() to show output.'},600);return}
  try{await(cur.kind==='py'?runPy(src):runApi(src))}catch(e){if(out.textContent==='Loading Python...'||out.textContent==='Running...')out.textContent='';add(e.message||String(e),true);if(cur.kind==='py')add('If this page is not on your own hosting, the browser may block the Python download.',true)}
 }
-async function runIt(){status('Running...');await doRun();status('Finished. Tap View output to see the result.')}
+async function runIt(){status('Running...');await doRun();status(out.querySelector('.e')?'Finished with errors. Tap View output to see them.':'Finished. Tap View output to see the result.')}
 $('run').onclick=runIt;$('run2').onclick=runIt;
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(ed.getValue());$('copy').textContent='Copied'}catch(e){$('copy').textContent='Select and copy manually'}setTimeout(()=>$('copy').textContent='Copy code',1500)};
 
@@ -916,11 +916,11 @@ $('clyes').addEventListener('click',store);
 // Run JavaScript and Python in a worker, so it can be stopped
 const JSW=`let n=0;const send=(m,e)=>{if(n++<2000)postMessage({m,e});else if(n===2001)postMessage({m:'Output cut off after 2000 lines.',e:true})};
 console.log=console.info=console.warn=console.error=(...a)=>send(a.map(x=>typeof x==='object'?JSON.stringify(x):String(x)).join(' '));
-onmessage=ev=>{try{(0,eval)(ev.data.src)}catch(e){send(e.name+': '+e.message,true);const m=String(e.stack).match(/(?:<anonymous>|eval):(\\d+):\\d+/);if(m)postMessage({line:+m[1]})}setTimeout(()=>postMessage({done:1}),50)};`;
+onmessage=ev=>{const l=ev.data.stdin?ev.data.stdin.split('\\n'):[];self.prompt=q=>{const v=l.length?l.shift():null;console.log((q||'')+(v??''));return v};try{(0,eval)(ev.data.src)}catch(e){send(e.name+': '+e.message,true);const m=String(e.stack).match(/(?:<anonymous>|eval):(\\d+):\\d+/);if(m)postMessage({line:+m[1]})}setTimeout(()=>postMessage({done:1}),50)};`;
 const PYDIR=new URL('engines/python/',location.href).href;
-const PYW=`importScripts('${PYDIR}pyodide.js');let py,n=0;
+const PYW=`let base='${PYDIR}';try{importScripts(base+'pyodide.js')}catch(e){base='https://cdn.jsdelivr.net/pyodide/v0.26.4/full/';importScripts(base+'pyodide.js')}let py,n=0;
 const send=(m,e)=>{if(n++<2000)postMessage({m,e})};
-onmessage=async ev=>{n=0;try{py=py||await loadPyodide({indexURL:'${PYDIR}'});postMessage({ready:1});
+onmessage=async ev=>{n=0;try{py=py||await loadPyodide({indexURL:base});postMessage({ready:1});
 const l=ev.data.stdin.split('\\n');py.setStdin({stdin:()=>l.length?l.shift():null});py.setStdout({batched:t=>send(t)});py.setStderr({batched:t=>send(t,true)});
 if(ev.data.trace){py.globals.set('__src',ev.data.src);await py.runPythonAsync(ev.data.trace)}else await py.runPythonAsync(ev.data.src)}catch(e){send(e.message,true)}postMessage({done:1})};`;
 const mk=c=>new Worker(URL.createObjectURL(new Blob([c],{type:'text/javascript'})));
@@ -944,7 +944,7 @@ async function run(){
  if(cur.kind!=='js'&&cur.kind!=='py')return runIt();
  clear();status('Running...');
  unmark();const r=await exec(cur.kind,ed.getValue());
- status(split?'Finished.':'Finished. Tap View output to see the result.');
+ status((r.bad?'Finished with errors.':'Finished.')+(split?'':' Tap View output to see the result.'));
  if(r.err)explain(r);
 }
 $('run').onclick=$('run2').onclick=run;
@@ -1046,7 +1046,7 @@ let jvm=null;
 // Java is compiled inside the browser (javac + TeaVM as WebAssembly), in a worker
 const JDIR=new URL('engines/java/',location.href).href;
 let jrt=null,javaBusy=false;
-function loadJava(){return jrt=jrt||new Promise((ok,no)=>{const s=document.createElement('script');s.src=JDIR+'java-wasm.iife.js';s.onload=ok;s.onerror=()=>no(new Error('Could not load Java. Check your connection.'));document.head.appendChild(s)}).then(()=>JavaWasm.createRuntime({baseUrl:JDIR})).catch(e=>{jrt=null;throw e})}
+function loadJava(){return jrt=jrt||new Promise((ok,no)=>{const s=document.createElement('script');s.src=JDIR+'java-wasm.iife.js';s.onload=ok;s.onerror=()=>no(new Error('Java files are missing or did not load. Put the engines/java folder beside this page.'));document.head.appendChild(s)}).then(()=>JavaWasm.createRuntime({baseUrl:JDIR})).catch(e=>{jrt=null;throw e})}
 // The compiler saves code as Main.java, so drop "public" from the class and say which class has main
 function prepJava(src){
  const re=/^([ \t]*)public\s+(?=(?:(?:final|abstract)\s+)?class\s)/m;
@@ -1080,6 +1080,27 @@ function warmJava(){if(location.hash==='#lang-java')loadJava().catch(()=>{})}
 addEventListener('hashchange',warmJava);setTimeout(warmJava,0);
 
 if(document.fonts)document.fonts.load('14px "JetBrains Mono"').then(()=>ed.refresh(),()=>{});
+</script>
+<dialog id="ask" style="width:min(30rem,92vw);background:#151a12;color:#f3f7ee;border:3px solid #a6e82c;border-radius:1.5rem">
+<form method="dialog"><h3>Your program needs input</h3><p>Type one value per line, in the order your code asks for them.</p>
+<textarea id="askbox" rows="5" style="height:8rem" aria-label="Program input"></textarea>
+<button value="run">Run</button><button value="cancel">Cancel</button></form></dialog>
+<script>
+(()=>{
+const READS={javascript:/\bprompt\s*\(/,python:/\binput\s*\(|sys\.stdin/,c:/\b(scanf|getchar|fgets)\b/,cpp:/\b(cin|getline|scanf|getchar)\b/,java:/System\.in\b/};
+const dlg=document.getElementById('ask'),box=document.getElementById('askbox');
+let button=null,ready=false;
+document.addEventListener('click',e=>{
+  const b=e.target.closest('#run,#run2,#debug');
+  if(!b||ready||!cur||!READS[cur.id]||!READS[cur.id].test(ed.getValue()))return;
+  e.stopImmediatePropagation();e.preventDefault();
+  button=b;box.value=stdin.value;dlg.returnValue='';dlg.showModal();box.focus();
+},true);
+dlg.addEventListener('close',()=>{
+  if(dlg.returnValue!=='run')return;
+  stdin.value=box.value;ready=true;button.click();ready=false;
+});
+})();
 </script>
 </body>
 </html>
