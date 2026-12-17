@@ -1047,14 +1047,23 @@ let jvm=null;
 const JDIR=new URL('engines/java/',location.href).href;
 let jrt=null,javaBusy=false;
 function loadJava(){return jrt=jrt||new Promise((ok,no)=>{const s=document.createElement('script');s.src=JDIR+'java-wasm.iife.js';s.onload=ok;s.onerror=()=>no(new Error('Could not load Java. Check your connection.'));document.head.appendChild(s)}).then(()=>JavaWasm.createRuntime({baseUrl:JDIR})).catch(e=>{jrt=null;throw e})}
+// The compiler saves code as Main.java, so drop "public" from the class and say which class has main
+function prepJava(src){
+ const re=/^([ \t]*)public\s+(?=(?:(?:final|abstract)\s+)?class\s)/m;
+ const pub=src.match(/^[ \t]*public\s+(?:(?:final|abstract)\s+)?class\s+(\w+)/m);
+ const before=src.split(/static\s+(?:public\s+)?void\s+main\b/)[0];
+ const names=[...before.matchAll(/\bclass\s+(\w+)/g)];
+ return{code:src.replace(re,'$1'),main:pub?pub[1]:names.length?names[names.length-1][1]:'Main'}
+}
 async function runJava(src){
  if(javaBusy)return;javaBusy=true;
  add('Compiling Java... The first run can take a while.');
  let timer;
+ const javaSrc=prepJava(src);
  try{
   const rt=await loadJava();
   const late=new Promise((_,no)=>timer=setTimeout(()=>no(new Error('Stopped after 60 seconds. Check for an endless loop or your connection.')),60000));
-  const r=await Promise.race([rt.run(src,{input:stdin.value}),late]);
+  const r=await Promise.race([rt.run(javaSrc.code,{input:stdin.value,mainClass:javaSrc.main}),late]);
   out.textContent='';
   if(r.output)add(r.output,!r.ok);
   if(r.error&&!(r.output||'').includes(r.error))add(r.error,true);
